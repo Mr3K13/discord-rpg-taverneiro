@@ -22,6 +22,7 @@ const command=new SlashCommandBuilder().setName('campanha').setDescription('Gere
  .addStringOption(o=>o.setName('data').setDescription('DD/MM/AAAA HH:mm — horário de Recife'))
  .addIntegerOption(reminderOption))
  .addSubcommand(s=>s.setName('sessao').setDescription('Marcar ou reagendar a próxima sessão').addStringOption(idOption).addStringOption(dateOption).addIntegerOption(reminderOption))
+ .addSubcommand(s=>s.setName('remover').setDescription('Remover um jogador aprovado da campanha').addStringOption(idOption).addUserOption(o=>o.setName('jogador').setDescription('Jogador a remover').setRequired(true)))
  .addSubcommand(s=>s.setName('atualizar').setDescription('Sincronizar banner com cargos reais').addStringOption(idOption))
  .addSubcommand(s=>s.setName('inscricoes').setDescription('Abrir ou fechar inscrições').addStringOption(idOption).addBooleanOption(o=>o.setName('abertas').setDescription('Abrir inscrições?').setRequired(true)));
 const admin=i=>i.memberPermissions?.has(P.Administrator);
@@ -57,7 +58,19 @@ async function postCampaign(i){if(!admin(i))return say(i,'❌ Apenas administrad
  await say(i,`✅ Campanha criada! ${post.url}\nID: ${c.id}\nCanal de aprovação: <#${c.reviewChannelId}>`);
 }
 async function commandHandler(i){await i.deferReply({flags:MessageFlags.Ephemeral});const sub=i.options.getSubcommand();if(sub==='publicar')return lock('create',()=>postCampaign(i));const c=campaigns[i.options.getString('id',true).trim()];if(!c)return say(i,'❌ Campanha não encontrada.');if(!manager(i,c))return say(i,'❌ Apenas o mestre responsável ou um administrador pode gerenciar esta campanha.');
- return lock(c.id,async()=>{const r=await roster(i.guild,c);if(sub==='sessao'){let at;try{at=parseSession(i.options.getString('data',true));}catch(e){return say(i,`❌ ${e.message}`);}const minutes=i.options.getInteger('aviso')??c.reminderMinutes??60;c.reminderMinutes=minutes;c.session={at,minutes,sent:false};store.save();}else if(sub==='inscricoes'){c.open=i.options.getBoolean('abertas',true);store.save();}const warning=await refreshSafe(i.guild,c,r.ids);return say(i,`✅ Campanha atualizada.${warning}`);});}
+ return lock(c.id,async()=>{const r=await roster(i.guild,c);
+ if(sub==='remover'){
+  const target=i.options.getUser('jogador',true);
+  if(target.id===c.masterId)return say(i,'❌ Não é possível remover o mestre responsável.');
+  if(!r.ids.includes(target.id))return say(i,'❌ Este jogador não está inscrito nesta campanha.');
+  await r.members.get(target.id).roles.remove(r.role,'Remoção administrativa da campanha por '+i.user.id);
+  r.ids=r.ids.filter(id=>id!==target.id);
+  if(c.pending[target.id]){delete c.pending[target.id];store.save();}
+  const warning=await refreshSafe(i.guild,c,r.ids);
+  const notified=await dm(target.id,'📜 Você foi removido da campanha **'+c.title+'** pelo mestre ou pela administração.');
+  return say(i,'✅ <@'+target.id+'> foi removido da campanha. A vaga foi liberada.'+(notified?'':' A DM não pôde ser entregue.')+warning);
+ }
+ if(sub==='sessao'){let at;try{at=parseSession(i.options.getString('data',true));}catch(e){return say(i,`❌ ${e.message}`);}const minutes=i.options.getInteger('aviso')??c.reminderMinutes??60;c.reminderMinutes=minutes;c.session={at,minutes,sent:false};store.save();}else if(sub==='inscricoes'){c.open=i.options.getBoolean('abertas',true);store.save();}const warning=await refreshSafe(i.guild,c,r.ids);return say(i,`✅ Campanha atualizada.${warning}`);});}
 async function finishReview(i,c,userId,requestId,action,r){if(!manager(i,c))return say(i,'❌ Apenas o mestre ou administrador pode decidir.');if(c.pending[userId]?.id!==requestId)return deny(i,'stale');
  if(action==='approve'){const status=approvalStatus(c,userId,requestId,r.ids);if(status!=='ok'&&status!=='already')return deny(i,status);const member=r.members.get(userId);if(!member||member.user.bot)return say(i,'❌ Jogador não está no servidor. Recuse o pedido para removê-lo.');if(status==='ok'){await member.roles.add(r.role,'Inscrição aprovada pelo mestre');r.ids.push(userId);}}
  delete c.pending[userId];store.save();const approved=action==='approve';const notified=await dm(userId,approved?`✅ Seu pedido para **${c.title}** foi aprovado! Acesse os canais da campanha.`:`❌ Seu pedido para **${c.title}** foi recusado.`);
