@@ -19,11 +19,13 @@ Guardião do Painel de Missões: bot de gerenciamento de campanhas de RPG no Dis
 | /campanha publicar | titulo, descricao, vagas, mestre, banner (opcional), sistema (opcional), data (opcional), aviso (opcional) | Administrador |
 | /campanha sessao | id, data, aviso (opcional) | Mestre responsável ou administrador |
 | /campanha atualizar | id | Mestre responsável ou administrador |
+| /campanha remover | id, jogador | Mestre responsável ou administrador |
 | /campanha inscricoes | id, abertas (true/false) | Mestre responsável ou administrador |
 
 - **publicar:** cria cargo, categoria, canais privados e banner. Escolha o mestre como usuário do Discord. Até 30 jogadores.
 - **sessao:** agenda ou reagenda a próxima sessão.
 - **atualizar:** sincroniza vagas e nomes com os cargos reais.
+- **remover:** retira um jogador aprovado da campanha, remove o cargo exclusivo, libera uma vaga, atualiza o banner e tenta notificar o jogador por DM. Funciona mesmo com inscrições fechadas, sem reabri-las. Não expulsa do servidor, não remove o mestre e não bloqueia futuras solicitações. Para pedidos pendentes, use Recusar no canal de revisão.
 - **inscricoes:** abre/fecha inscrições; também disponível por botão no banner. Fechar bloqueia novos pedidos e aprovações, mas preserva pedidos pendentes e jogadores.
 - O ID aparece no rodapé do banner.
 - Data: DD/MM/AAAA HH:mm, horário de Recife (UTC−03:00). Aviso em minutos (padrão: 60, de 1 a 10080).
