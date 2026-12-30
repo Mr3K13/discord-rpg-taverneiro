@@ -4,7 +4,7 @@ export function openStore(path) {
   mkdirSync(dirname(path), {recursive:true});
   let data;
   try { data=JSON.parse(readFileSync(path,'utf8')); } catch(e) { if(e.code!=='ENOENT') throw e; data={campaigns:{}}; }
-  if(!data.campaigns || typeof data.campaigns!=='object') throw Error('Arquivo de dados inválido.');
+  if(!data?.campaigns || Array.isArray(data.campaigns) || typeof data.campaigns!=='object') throw Error('Arquivo de dados inválido.');
   return { data, save(){writeFileSync(path+'.tmp',JSON.stringify(data,null,2),{mode:0o600});renameSync(path+'.tmp',path);} };
 }
 export function parseSession(text, now=Date.now()) {
@@ -29,3 +29,9 @@ export function approvalStatus(c, userId, requestId, memberIds) {
   return 'ok';
 }
 export function reminderDue(c, now) {return !!c.session && !c.session.sent && now>=c.session.at-c.session.minutes*60000 && now<c.session.at;}
+
+export function playerIds(members, campaign) {
+  return [...members.values()]
+    .filter(m => !m.user.bot && m.id !== campaign.masterId && m.roles.cache.has(campaign.roleId))
+    .map(m => m.id);
+}
