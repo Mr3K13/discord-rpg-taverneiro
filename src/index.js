@@ -1,7 +1,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType, Client, EmbedBuilder, Events, GatewayIntentBits, MessageFlags, PermissionFlagsBits as P, SlashCommandBuilder } from 'discord.js';
 import { randomUUID } from 'node:crypto';
 import { createLock } from './rules.js';
-import { openStore, parseSession, requestStatus, approvalStatus, reminderDue } from './state.js';
+import { openStore, parseSession, requestStatus, approvalStatus, reminderDue, playerIds } from './state.js';
 const token=process.env.DISCORD_TOKEN?.trim(), guildId=process.env.GUILD_ID?.trim(), channelId=process.env.CAMPAIGN_CHANNEL_ID?.trim();
 if(!token||!/^\d{17,20}$/.test(guildId??'')) throw Error('Configure DISCORD_TOKEN e GUILD_ID em .env');
 const store=openStore(process.env.DATA_FILE || './data/campaigns.json');
@@ -32,7 +32,7 @@ const timestamp=ms=>Math.floor(ms/1000);
 const texts={already:'Você já está inscrito.',pending:'Você já tem um pedido pendente.',closed:'As inscrições estão fechadas.',full:'A campanha está lotada.',stale:'Este pedido já foi resolvido ou cancelado.'};
 const say=(i,text)=>i.editReply({content:text,allowedMentions:noPing});
 const deny=(i,status)=>say(i,`❌ ${texts[status]}`);
-async function roster(guild,c){ const role=await guild.roles.fetch(c.roleId); if(!role||!role.editable||role.managed||role.permissions.bitfield!==0n) throw Error('Cargo da campanha inválido, com permissões extras ou acima do bot.'); const members=new Map();let after;for(;;){const page=await guild.members.list({limit:1000,...(after?{after}:{})});for(const [id,member] of page)members.set(id,member);if(page.size<1000)break;const cursor=[...page.keys()].reduce((max,id)=>BigInt(id)>BigInt(max)?id:max,'0');if(after&&BigInt(cursor)<=BigInt(after))throw Error('A paginação dos membros não avançou.');after=cursor;}return {role,members,ids:[...members.values()].filter(m=>!m.user.bot&&m.roles.cache.has(c.roleId)).map(m=>m.id)}; }
+async function roster(guild,c){ const role=await guild.roles.fetch(c.roleId); if(!role||!role.editable||role.managed||role.permissions.bitfield!==0n) throw Error('Cargo da campanha inválido, com permissões extras ou acima do bot.'); const members=new Map();let after;for(;;){const page=await guild.members.list({limit:1000,...(after?{after}:{})});for(const [id,member] of page)members.set(id,member);if(page.size<1000)break;const cursor=[...page.keys()].reduce((max,id)=>BigInt(id)>BigInt(max)?id:max,'0');if(after&&BigInt(cursor)<=BigInt(after))throw Error('A paginação dos membros não avançou.');after=cursor;}return {role,members,ids:playerIds(members,c)}; }
 function controls(c){return [new ActionRowBuilder().addComponents(btn(`rpg:join:${c.id}`,'Solicitar vaga',ButtonStyle.Success),btn(`rpg:leave:${c.id}`,'Sair / cancelar pedido',ButtonStyle.Secondary),btn(`rpg:toggle:${c.id}`,c.open?'Fechar inscrições':'Abrir inscrições',ButtonStyle.Primary))];}
 function embed(c,ids){const available=Math.max(0,c.capacity-ids.length);const fields=[{name:'Mestre',value:`<@${c.masterId}>`,inline:true},{name:'Sistema',value:c.system||'Não informado',inline:true},{name:'Vagas',value:`${ids.length}/${c.capacity} • ${available} livres`,inline:true},{name:'Inscrições',value:!c.open?'🔒 Fechadas':!available?'🔴 Lotada':'🟢 Abertas — mediante aprovação'},{name:'Jogadores inscritos',value:ids.length?ids.map(id=>`<@${id}>`).join('\n'):'Nenhum jogador aprovado.'},{name:'Próxima sessão',value:c.session?`<t:${timestamp(c.session.at)}:F> (<t:${timestamp(c.session.at)}:R>)`:'A definir'}];return new EmbedBuilder().setTitle(c.title).setDescription(c.description).setColor(!c.open||!available?0xed4245:0xb38a49).addFields(fields).setFooter({text:`ID: ${c.id}`});}
 async function refresh(guild,c,ids){const ch=await guild.channels.fetch(c.bannerChannelId);const msg=await ch.messages.fetch(c.messageId);const e=embed(c,ids);const image=msg.embeds[0]?.image?.url;if(image)e.setImage(image);await msg.edit({embeds:[e],components:controls(c),allowedMentions:noPing});}
@@ -43,7 +43,8 @@ async function postCampaign(i){if(!admin(i))return say(i,'❌ Apenas administrad
  const banner=i.options.getAttachment('banner');if(banner&&(!banner.contentType?.startsWith('image/')||! /\.(png|jpe?g|gif|webp)$/i.test(banner.name)))return say(i,'❌ Envie PNG, JPG, GIF ou WEBP.');
  const date=i.options.getString('data'),minutes=i.options.getInteger('aviso')??60;
  let session=null;if(date){try{session={at:parseSession(date),minutes,sent:false};}catch(e){return say(i,`❌ ${e.message}`);}}
- const c={id:randomUUID().slice(0,8),title:i.options.getString('titulo',true),description:i.options.getString('descricao',true),capacity:i.options.getInteger('vagas',true),masterId:master.id,system:i.options.getString('sistema'),open:true,pending:{},session,reminderMinutes:minutes,bannerChannelId:i.channelId};
+ let id; do { id=randomUUID().slice(0,8); } while(Object.hasOwn(campaigns,id));
+ const c={id,title:i.options.getString('titulo',true),description:i.options.getString('descricao',true),capacity:i.options.getInteger('vagas',true),masterId:master.id,system:i.options.getString('sistema'),open:true,pending:{},session,reminderMinutes:minutes,bannerChannelId:i.channelId};
  const created=[]; let post;
  try{const role=await i.guild.roles.create({name:`RPG • ${c.title}`,permissions:[],reason:'Cargo exclusivo da campanha'});created.push(role);c.roleId=role.id;
  const access=[P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.Connect,P.Speak,P.AttachFiles,P.EmbedLinks];
